@@ -1,6 +1,6 @@
 # Weather
 
-A weather app for Linux in the spirit of GNOME Weather: current
+A weather app for Linux: current
 conditions, an hourly strip through the end of tomorrow, and a 7-day
 forecast for the places you save. Built with Tauri — a small Rust
 backend and the system's own WebKitGTK webview — so the whole app is
