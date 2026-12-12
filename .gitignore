@@ -1,0 +1,10 @@
+# Build output
+src-tauri/target/
+node_modules/
+
+# Distribution binary (built by build.sh; shipped in the release zip)
+/weather
+
+# Logs and OS noise
+*.log
+.DS_Store

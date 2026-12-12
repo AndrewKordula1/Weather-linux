@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div id="flash"></div>
+
+<div id="app">
+  <aside id="sidebar">
+    <div class="search-wrap">
+      <input id="search" type="text" placeholder="Search for a place…" autocomplete="off" spellcheck="false">
+      <div id="results" class="hidden"></div>
+    </div>
+    <div id="places"></div>
+    <div class="side-foot">Data from Open-Meteo</div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <div class="place-head">
+        <h1 id="place-name">Weather</h1>
+        <div id="place-sub"></div>
+      </div>
+      <div class="controls">
+        <button id="fx-toggle" class="ctl" title="Toggle animated weather effects">Effects</button>
+        <div class="seg" role="group" aria-label="Temperature unit">
+          <button id="unit-f" class="seg-btn">°F</button>
+          <button id="unit-c" class="seg-btn">°C</button>
+        </div>
+        <button id="refresh" class="ctl" title="Refresh forecast">⟳</button>
+      </div>
+    </header>
+
+    <div id="content">
+      <section id="current">
+        <div id="cur-glyph" class="glyph"></div>
+        <div class="cur-text">
+          <div id="cur-temp">––°</div>
+          <div id="cur-desc"></div>
+          <div id="cur-feels"></div>
+        </div>
+      </section>
+
+      <section id="details" class="card"></section>
+
+      <h2 class="section-title">Hourly</h2>
+      <section id="hourly"></section>
+
+      <h2 class="section-title">7-Day Forecast</h2>
+      <section id="daily" class="card"></section>
+
+      <div id="status"></div>
+    </div>
+  </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
