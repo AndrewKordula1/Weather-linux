@@ -1,65 +1,74 @@
 # Weather
 
-A weather app for Linux: current
-conditions, an hourly strip through the end of tomorrow, and a 7-day
-forecast for the places you save. Built with Tauri — a small Rust
-backend and the system's own WebKitGTK webview — so the whole app is
-a single ~10 MB binary instead of a bundled browser.
-
-It is the Linux companion to the Windows (WinUI 3) version: same
-Open-Meteo data, same layout, same sky gradients matched to the
-current conditions, and the same animated rain, drizzle, snow,
-thunderstorm and fog effects.
+Current conditions and a 7-day forecast for the places you care about,
+in a native GTK 4 window. Data comes from [Open-Meteo](https://open-meteo.com),
+which is free and needs no API key or account.
 
 ![Weather](screenshot.png)
 
 ## Features
 
-- Search any place worldwide and keep a list of saved places, each
-  showing its live temperature in the sidebar
-- Current conditions with feels-like, humidity, wind, pressure and
-  precipitation
-- Hourly forecast from the current hour through the end of tomorrow
-- 7-day forecast with temperature range bars and precipitation chance
-- Sky gradient and animated effects matched to the weather, day and
-  night, in light and dark mode
-- °F / °C toggle, effects toggle, auto-refresh every 15 minutes
-- Places, unit and effects preferences persist between runs
+- Search for places and keep them in a sidebar, each showing its live
+  temperature and conditions glyph
+- Current conditions with feels-like temperature, humidity, wind speed
+  and direction, pressure and precipitation
+- Hourly forecast from the current hour through the end of tomorrow,
+  with a temperature chart above the hourly strip that marks the
+  warmest and coolest hours
+- 7-day forecast with high/low temperatures, precipitation probability
+  and a temperature-range bar for each day, plus a breakdown of each
+  day into night, morning, afternoon and evening with a condition and
+  average temperature for each part
+- °F / °C units, a manual refresh button, and automatic refresh every
+  15 minutes; an "Updated … ago" note by the current conditions shows
+  how fresh the data on screen is
+- An animated backdrop that follows the weather: rain, drizzle, snow,
+  fog and thunderstorms (with lightning) over a gradient that changes
+  with the conditions and the time of day. The animation is drawn with
+  GSK render nodes and pauses while the window is hidden; it can be
+  turned off with the Effects toggle
+- Follows your system light/dark preference
+- Settings and saved places are stored in
+  `~/.local/share/com.andrewkordula.weather/weather-state.json`
 
-Data comes from Open-Meteo (https://open-meteo.com) — free, no
-account, no API key.
+## Building
 
-## Install
+You need a Rust toolchain and the GTK 4 and libadwaita development
+libraries:
 
-Unzip, then:
+- Arch: `sudo pacman -S gtk4 libadwaita`
+- Debian/Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`
 
-    ./install.sh
+Then:
 
-From a source clone, run `./build.sh` first (below), then
-`./install.sh` — it finds the freshly built binary automatically.
+```sh
+./build.sh
+```
 
-That puts the binary in `~/.local/bin`, plus a launcher and icon, so
-Weather shows up in your app grid. Runtime requirements are GTK 3
-and WebKitGTK 4.1, which any GNOME system already has; on Arch, if
-they are ever missing: `sudo pacman -S gtk3 webkit2gtk-4.1`.
+This compiles the app in release mode and leaves the binary at
+`./weather-gtk`.
 
-## Build from source
+## Installing
 
-    ./build.sh
+```sh
+./install.sh
+```
 
-Needs Rust, Node.js (for the Tauri CLI only — the app itself has no
-JavaScript build step), and the usual Tauri Linux development
-packages; build.sh lists them for Debian/Ubuntu and Arch. The
-release binary lands in `src-tauri/target/release/weather`.
+Installs the binary to `~/.local/bin`, the launcher to
+`~/.local/share/applications` and the icon under
+`~/.local/share/icons/hicolor` — no sudo involved. Set `PREFIX` to
+install somewhere else.
 
-On Windows, run `install-prerequisites.bat` once — it installs
-Rust, Node.js, the MSVC C++ build tools and the WebView2 runtime
-through winget — then run `build.bat` in a fresh terminal. The
-executable lands in `src-tauri/target/release/weather.exe`. The
-Windows build renders in WebView2 rather than WebKitGTK and has
-not been tested; the Windows version of the app is the WinUI 3 one.
+## Test hooks
 
-Settings are stored in
-`~/.local/share/com.andrewkordula.weather/weather-state.json`.
+Two environment variables exist to make the app easy to verify:
 
-Licensed under the GNU General Public License v3.0 (or later).
+- `WEATHER_FORCE_FX=rain|snow|fog|thunder|clear` forces the animated
+  backdrop's effect family regardless of the actual conditions.
+- `WEATHER_START_PLACE=<name>` geocodes the given place name at
+  startup and selects the first match, instead of restoring the saved
+  selection.
+
+## License
+
+GNU General Public License v3.0 or later — see `LICENSE`.

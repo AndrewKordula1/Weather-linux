@@ -1,1 +1,0 @@
-{"description":"Weather for Linux — a GNOME Weather-style app built with Tauri (Rust + system WebKitGTK). Data from Open-Meteo, free, no API key.","devDependencies":{"@tauri-apps/cli":"^2"},"name":"weather-tauri","private":true,"scripts":{"tauri":"tauri"},"version":"1.0.0"}

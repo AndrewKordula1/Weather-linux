@@ -1,15 +1,16 @@
-// Weather for Linux — Tauri backend.
+// Weather data layer: models, Open-Meteo access and settings storage.
 //
-// Talks to Open-Meteo (free, no API key), mirroring the Windows
-// version's service layer:
+// Ported from the Tauri version's backend. Talks to Open-Meteo (free,
+// no API key):
 //   Geocoding (city search): https://geocoding-api.open-meteo.com/v1/search
 //   Forecast:                https://api.open-meteo.com/v1/forecast
 // Forecast times come back in the place's own timezone as plain local
-// times (no offset), so they are handled as naive date-times, exactly
-// like the C# version does.
+// times (no offset), so they are handled as naive date-times.
 //
 // Settings and saved places live in weather-state.json in the app's
-// data directory (~/.local/share/com.andrewkordula.weather/).
+// data directory (~/.local/share/com.andrewkordula.weather/), using
+// exactly the same JSON schema as the Tauri version, so the two apps
+// can share the file.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -18,7 +19,6 @@ use std::time::Duration;
 use chrono::{Duration as ChronoDuration, NaiveDateTime, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::Manager;
 
 // ---------------------------------------------------------------- models
 
@@ -68,11 +68,32 @@ pub struct DailyPoint {
     pub precipitation_probability_max: Option<i64>,
 }
 
+/// One quarter of a day in the daily forecast — the same four buckets
+/// GNOME Weather uses: Night, Morning, Afternoon, Evening. Aggregated
+/// from the day's hourly points (see `day_parts_for`).
+#[derive(Debug, Clone)]
+pub struct DayPart {
+    pub label: &'static str,
+    /// Mean of the part's hourly temperatures, in the requested unit.
+    pub temperature: f64,
+    /// The part's most significant weather code (see
+    /// `weather::code_severity`).
+    pub weather_code: i64,
+    /// Day/night flag of the hour that supplied `weather_code`, so the
+    /// glyph matches that hour (moon for a clear night, and so on).
+    pub is_day: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Forecast {
     pub current: CurrentConditions,
     pub hourly: Vec<HourlyPoint>,
+    /// Every hourly point of the 7-day response, unfiltered — the raw
+    /// material for the day-part breakdown. (`hourly` above is the
+    /// subset shown in the hourly strip.)
+    #[serde(default)]
+    pub hourly_full: Vec<HourlyPoint>,
     pub daily: Vec<DailyPoint>,
     pub timezone: String,
 }
@@ -128,10 +149,10 @@ fn env_first(keys: &[&str]) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn http() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+fn http() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(30));
+        let mut builder = reqwest::blocking::Client::builder().timeout(Duration::from_secs(30));
         // Honour the standard proxy environment variables when they are
         // set (some networks require a proxy; on a normal desktop they
         // are unset and connections go direct).
@@ -163,23 +184,22 @@ fn err_text(e: &reqwest::Error) -> String {
 }
 
 /// GET a URL as JSON, retrying transient failures up to 5 times with
-/// exponential backoff (1s, 2s, 4s, 8s) — same policy as the Windows
-/// version. Timeouts are not retried (they already waited 30s).
-async fn get_json(url: &str) -> Result<Value, String> {
+/// exponential backoff (1s, 2s, 4s, 8s). Timeouts are not retried
+/// (they already waited 30s).
+fn get_json(url: &str) -> Result<Value, String> {
     let mut attempt = 1u32;
     loop {
-        match http().get(url).send().await {
+        match http().get(url).send() {
             Ok(resp) => {
                 return resp
                     .json::<Value>()
-                    .await
                     .map_err(|e| format!("Bad response from Open-Meteo: {e}"));
             }
             Err(e) => {
                 if attempt >= 5 || e.is_timeout() {
                     return Err(format!("Could not reach Open-Meteo: {}", err_text(&e)));
                 }
-                tokio::time::sleep(Duration::from_secs(1u64 << (attempt - 1))).await;
+                std::thread::sleep(Duration::from_secs(1u64 << (attempt - 1)));
                 attempt += 1;
             }
         }
@@ -206,16 +226,15 @@ fn parse_time(s: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").ok()
 }
 
-// ---------------------------------------------------------------- commands
+// ---------------------------------------------------------------- queries
 
-#[tauri::command]
-async fn search_places(query: String) -> Result<Vec<Place>, String> {
+pub fn search_places(query: &str) -> Result<Vec<Place>, String> {
     let url = format!(
         "{}?name={}&count=10&language=en&format=json",
         GEO_BASE,
-        urlencoding(&query)
+        urlencoding(query)
     );
-    let json = get_json(&url).await?;
+    let json = get_json(&url)?;
     let mut places = Vec::new();
     if let Some(results) = json.get("results").and_then(|r| r.as_array()) {
         for r in results {
@@ -233,8 +252,7 @@ async fn search_places(query: String) -> Result<Vec<Place>, String> {
     Ok(places)
 }
 
-#[tauri::command]
-async fn get_forecast(place: Place, fahrenheit: bool) -> Result<Forecast, String> {
+pub fn get_forecast(place: &Place, fahrenheit: bool) -> Result<Forecast, String> {
     let url = format!(
         "{}?latitude={}&longitude={}\
          &current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m\
@@ -246,7 +264,7 @@ async fn get_forecast(place: Place, fahrenheit: bool) -> Result<Forecast, String
         place.longitude,
         units_params(fahrenheit)
     );
-    let json = get_json(&url).await?;
+    let json = get_json(&url)?;
 
     let c = json
         .get("current")
@@ -264,8 +282,12 @@ async fn get_forecast(place: Place, fahrenheit: bool) -> Result<Forecast, String
         wind_direction: inum(&c["wind_direction_10m"]),
     };
 
-    // Hourly: from the current hour through the end of tomorrow.
+    // Hourly. The response already carries all 7 days (forecast_days=7
+    // above); keep the whole series in `hourly_full` for the day-part
+    // breakdown, and filter a subset — the current hour through the
+    // end of tomorrow — into `hourly` for the hourly strip and chart.
     let mut hourly = Vec::new();
+    let mut hourly_full = Vec::new();
     if let (Some(cur_time), Some(h)) = (parse_time(&current.time), json.get("hourly")) {
         let start = cur_time
             .date()
@@ -284,15 +306,17 @@ async fn get_forecast(place: Place, fahrenheit: bool) -> Result<Forecast, String
             let Some(t) = times[i].as_str().and_then(parse_time) else {
                 continue;
             };
-            if t < start || t >= end {
-                continue;
-            }
-            hourly.push(HourlyPoint {
+            let point = HourlyPoint {
                 time: times[i].as_str().unwrap_or("").to_string(),
                 temperature: fnum(&temps[i]),
                 weather_code: inum(&codes[i]),
                 is_day: inum(&days[i]) != 0,
-            });
+            };
+            hourly_full.push(point.clone());
+            if t < start || t >= end {
+                continue;
+            }
+            hourly.push(point);
         }
     }
 
@@ -334,14 +358,69 @@ async fn get_forecast(place: Place, fahrenheit: bool) -> Result<Forecast, String
             .to_string(),
         current,
         hourly,
+        hourly_full,
         daily,
     })
 }
 
+/// Break one day of the forecast into GNOME Weather's four parts —
+/// Night (00:00–05:59), Morning (06:00–11:59), Afternoon (12:00–17:59)
+/// and Evening (18:00–23:59), by the place's local (naive) times. A
+/// part's temperature is the mean of its hourly temperatures; its
+/// condition is the most significant weather code among its hours
+/// (see `weather::code_severity`). Parts with no hourly data are
+/// omitted, so the result has 0–4 entries.
+pub fn day_parts_for(date: &str, hourly: &[HourlyPoint]) -> Vec<DayPart> {
+    const PARTS: [(&str, u32, u32); 4] = [
+        ("Night", 0, 6),
+        ("Morning", 6, 12),
+        ("Afternoon", 12, 18),
+        ("Evening", 18, 24),
+    ];
+    let mut out = Vec::new();
+    for (label, from, to) in PARTS {
+        let mut sum = 0.0f64;
+        let mut count = 0u32;
+        let mut best: Option<&HourlyPoint> = None;
+        for p in hourly {
+            if !p.time.starts_with(date) {
+                continue;
+            }
+            let Some(t) = parse_time(&p.time) else {
+                continue;
+            };
+            let hour = t.hour();
+            if hour < from || hour >= to {
+                continue;
+            }
+            sum += p.temperature;
+            count += 1;
+            let more_significant = match best {
+                None => true,
+                Some(b) => {
+                    crate::weather::code_severity(p.weather_code)
+                        > crate::weather::code_severity(b.weather_code)
+                }
+            };
+            if more_significant {
+                best = Some(p);
+            }
+        }
+        if let (Some(b), true) = (best, count > 0) {
+            out.push(DayPart {
+                label,
+                temperature: sum / count as f64,
+                weather_code: b.weather_code,
+                is_day: b.is_day,
+            });
+        }
+    }
+    out
+}
+
 /// Current conditions only — fills the temperature next to each saved
 /// place without fetching a full forecast for every place.
-#[tauri::command]
-async fn get_current(place: Place, fahrenheit: bool) -> Result<PlaceCurrent, String> {
+pub fn get_current(place: &Place, fahrenheit: bool) -> Result<PlaceCurrent, String> {
     let unit = if fahrenheit {
         "temperature_unit=fahrenheit"
     } else {
@@ -351,7 +430,7 @@ async fn get_current(place: Place, fahrenheit: bool) -> Result<PlaceCurrent, Str
         "{}?latitude={}&longitude={}&current=temperature_2m,weather_code,is_day&{}&timezone=auto&forecast_days=1",
         FORECAST_BASE, place.latitude, place.longitude, unit
     );
-    let json = get_json(&url).await?;
+    let json = get_json(&url)?;
     let c = json.get("current").ok_or("No current conditions.")?;
     Ok(PlaceCurrent {
         temperature: fnum(&c["temperature_2m"]),
@@ -362,20 +441,17 @@ async fn get_current(place: Place, fahrenheit: bool) -> Result<PlaceCurrent, Str
 
 // ---------------------------------------------------------------- state
 
-fn state_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("No app data directory: {e}"))?;
+fn state_path() -> Result<PathBuf, String> {
+    let base = gtk4::glib::user_data_dir();
+    let dir = base.join("com.andrewkordula.weather");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create data directory: {e}"))?;
     Ok(dir.join("weather-state.json"))
 }
 
-#[tauri::command]
-fn load_state(app: tauri::AppHandle) -> AppState {
+pub fn load_state() -> AppState {
     // A missing or corrupt state file just means "use the defaults" —
-    // never fail, exactly like the Windows version's settings loader.
-    let Ok(path) = state_path(&app) else {
+    // never fail, exactly like the Tauri version's settings loader.
+    let Ok(path) = state_path() else {
         return AppState::default();
     };
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -384,10 +460,9 @@ fn load_state(app: tauri::AppHandle) -> AppState {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
-#[tauri::command]
-fn save_state(app: tauri::AppHandle, state: AppState) -> Result<(), String> {
-    let path = state_path(&app)?;
-    let text = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
+pub fn save_state(state: &AppState) -> Result<(), String> {
+    let path = state_path()?;
+    let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
     std::fs::write(&path, text).map_err(|e| format!("Could not save settings: {e}"))
 }
 
@@ -403,20 +478,4 @@ fn urlencoding(s: &str) -> String {
         }
     }
     out
-}
-
-// ---------------------------------------------------------------- run
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![
-            search_places,
-            get_forecast,
-            get_current,
-            load_state,
-            save_state
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running Weather");
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Weather
+Comment=Current conditions and a 7-day forecast
+Exec=weather-gtk
+Icon=weather-gtk
+Terminal=false
+Categories=Utility;Network;
+Keywords=weather;forecast;temperature;
+StartupWMClass=com.andrewkordula.weather.gtk
