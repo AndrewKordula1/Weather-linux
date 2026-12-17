@@ -1,3 +1,5 @@
+<p align="center"><img src="weather-gtk.png" width="128" alt="Weather"></p>
+
 # Weather
 
 Current conditions and a 7-day forecast for the places you care about,
