@@ -345,12 +345,16 @@ fn update_stamp(ui: &Ui) {
 /// as they scroll together. The line uses the theme's accent colour;
 /// the series' min and max points are dotted and labelled.
 ///
-/// The colour lookups go through the widget's style context, which
-/// GTK 4.10 deprecated without a replacement for resolving named
-/// theme colours from code (libadwaita's accent API needs 1.6; this
-/// app still targets 1.5), so the deprecation warnings are allowed
-/// here rather than hard-coding a colour that would ignore the
-/// user's chosen accent.
+/// The foreground colour comes from the widget itself
+/// (`Widget::color`, the current API). The accent still goes
+/// through the widget's style context: `lookup_color` resolves the
+/// active theme's named `@accent_bg_color`, and there is still no
+/// non-deprecated API for resolving a named theme colour from code
+/// — libadwaita's StyleManager accent API reports the accent
+/// *preference*, which under a custom theme is not necessarily the
+/// colour the theme actually paints with. So the deprecation
+/// warning is allowed for that one lookup rather than hard-coding
+/// a colour that would ignore the user's theme.
 #[allow(deprecated)]
 fn draw_temp_chart(
     area: &gtk4::DrawingArea,
@@ -395,7 +399,7 @@ fn draw_temp_chart(
         accent.green() as f64,
         accent.blue() as f64,
     );
-    let fg = style.color();
+    let fg = area.color();
 
     // Trace the smoothed curve (Catmull-Rom splines as cubic Béziers).
     let trace = |cr: &gtk4::cairo::Context| {
